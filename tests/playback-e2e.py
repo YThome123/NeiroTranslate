@@ -545,14 +545,15 @@ class Suite:
         # so the phrase being spoken belongs to one of the latest cues.
         assert info["ahead"] < 4.0, info
         assert self.sw.evaluate("()=>voiceQueue.pendingCount") <= 1
+        playing = self.page.evaluate("document.querySelector('video').currentTime")
         spoken = self.sw.evaluate(
             "()=>qa.events.filter(e=>e.type==='NT_OFF_SPEAK').map(e=>e.text)"
         )
-        playing = self.page.evaluate("document.querySelector('video').currentTime")
-        current_cue = int(playing / 0.4)
+        assert len(spoken) >= 2, spoken
+        # The video keeps playing after the fixture's last cue.
+        current_cue = max(index for index, (start, _, _) in enumerate(cues) if start <= playing)
         latest = int(spoken[-1].rstrip(".").rsplit(" ", 1)[-1])
         assert current_cue - latest <= 3, (spoken, playing)
-        assert len(spoken) >= 2, spoken
         self.pause()
         self.wait(self.quiet)
 
