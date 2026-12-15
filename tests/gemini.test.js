@@ -71,6 +71,39 @@ test('malformed Gemini frames cannot reject the handler or emit invalid speech',
   } finally { g.close(); }
 });
 
+test('Gemini sends only supported PCM parts to the player and preserves the transcript', async () => {
+  const {g, audio, transcripts} = client();
+  g.connect();
+  const parts = [
+    {inlineData:{data:'AAAA', mimeType:'audio/pcm;rate=0'}},
+    {inlineData:{data:'AAAA', mimeType:'image/png'}},
+    {inlineData:{data:'AAAA', mimeType:'audio/pcm;rate=48000'}}
+  ];
+  await g.ws.onmessage({data:JSON.stringify({serverContent:{
+    modelTurn:{parts}, outputTranscription:{text:'Still translated.'}
+  }})});
+  assert.deepEqual(audio, ['AAAA']);
+  assert.equal(transcripts[0].text, 'Still translated.');
+  g.close();
+});
+
+test('a Gemini interruption cancels audio and discards incomplete output', async () => {
+  const {g, audio, transcripts} = client();
+  let interruptions = 0;
+  g.onInterrupted = () => { interruptions++; };
+  g.connect();
+  const receive = serverContent => g.ws.onmessage({data:JSON.stringify({serverContent})});
+  await receive({outputTranscription:{text:'An unfinished line'}, modelTurn:{parts:[{inlineData:{data:'AAAA'}}]}});
+  await receive({interrupted:true, modelTurn:{parts:[{inlineData:{data:'BBBB'}}]}});
+  await receive({turnComplete:true});
+  assert.equal(interruptions, 1);
+  assert.deepEqual(audio, ['AAAA']);
+  assert.equal(transcripts.some(item => item.kind === 'output' && item.final), false);
+  await receive({outputTranscription:{text:'New line.'}});
+  assert.equal(transcripts.at(-1).text, 'New line.');
+  g.close();
+});
+
 test('a structured Gemini error message terminates without rejecting the handler', async () => {
   const {g, fatals} = client();
   g.connect();

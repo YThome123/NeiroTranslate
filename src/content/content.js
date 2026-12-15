@@ -27,7 +27,8 @@
         if (['waiting', 'emptied'].includes(event.type)) {this.buffering = true; this.bufferedAt = this.video.currentTime;}
         if (event.type === 'seeking') this.bufferedAt = this.video.currentTime;
         if (event.type === 'playing') this.buffering = false;
-        this.sync(true, ['pause', 'seeking', 'ended', 'waiting', 'emptied'].includes(event.type));
+        // Players can repeat 'playing' without changing the media clock.
+        this.sync(event.type !== 'playing', ['pause', 'seeking', 'ended', 'waiting', 'emptied'].includes(event.type));
       };
       this.events.forEach(event => document.addEventListener(event, this.onEvent, true));
       this.sync(true);
@@ -197,7 +198,11 @@
       this.subs.classList.toggle('hidden', !text && !original);
       clearTimeout(this.hideTimer);
       const duration = deadline ? Math.max(0, deadline - Date.now()) : final ? 6500 : 9000;
-      this.hideTimer = setTimeout(() => this.subs.classList.add('hidden'), duration);
+      this.hideTimer = setTimeout(() => {
+        this.subs.classList.add('hidden');
+        this.line.textContent = '';
+        this.orig.textContent = '';
+      }, duration);
     },
 
     toast(text, ms = 6000) {

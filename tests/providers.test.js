@@ -4,15 +4,17 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 
 test('Yandex y0 API keys use Api-Key rather than IAM Bearer authentication', async () => {
-  let authorization, form;
+  let authorization, form, redirect;
   const ctx = { self: {}, URLSearchParams, AbortSignal, fetch: async (url, options) => {
     authorization = options.headers.Authorization;
     form = options.body;
+    redirect = options.redirect;
     return { ok: true, arrayBuffer: async () => new ArrayBuffer(2) };
   }};
   vm.createContext(ctx); vm.runInContext(fs.readFileSync('src/offscreen/tts-providers.js', 'utf8'), ctx);
   await ctx.self.ntYandexTts('Привет', {gt:'ru'}, { yandexApiKey:'y0_example', yandexVoice:'marina', yandexFolderId:'user-folder' });
   assert.equal(authorization, 'Api-Key y0_example');
+  assert.equal(redirect, 'error');
   assert.equal(form.has('folderId'), false, 'API-key requests must use the service account folder implicitly');
 });
 

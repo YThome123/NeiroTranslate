@@ -157,7 +157,8 @@ function ntElevenVoiceSettings(s, model) {
 }
 
 function ntCheckElevenRegion(response) {
-  if (response.redirected && /^https:\/\/geo-restriction\.elevenlabs\.io(?:\/|$)/i.test(response.url || '')) {
+  if (response.type === 'opaqueredirect' || [301, 302, 303, 307, 308].includes(response.status) ||
+      (response.redirected && /^https:\/\/geo-restriction\.elevenlabs\.io(?:\/|$)/i.test(response.url || ''))) {
     throw new Error('elevenRegionUnavailable');
   }
 }
@@ -245,7 +246,7 @@ async function ntElevenLabsStream(text, lang, s, onPcm, signal) {
     resp = await fetch(url, {
       method: 'POST',
       headers: { 'xi-api-key': s.elevenApiKey, 'Content-Type': 'application/json', Accept: 'audio/pcm' },
-      body: JSON.stringify(body), signal
+      body: JSON.stringify(body), redirect: 'manual', signal
     });
     signal.throwIfAborted();
     ntCheckElevenRegion(resp);
@@ -281,7 +282,7 @@ async function ntElevenLabsStream(text, lang, s, onPcm, signal) {
 }
 
 async function ntElevenLabsVoices(apiKey) {
-  const resp = await fetch('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': apiKey }, signal: AbortSignal.timeout(12000) });
+  const resp = await fetch('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': apiKey }, redirect: 'manual', signal: AbortSignal.timeout(12000) });
   ntCheckElevenRegion(resp);
   if (!resp.ok) throw new Error('ElevenLabs ' + resp.status);
   const data = await resp.json();
@@ -306,7 +307,7 @@ async function ntYandexTts(text, lang, s, signal) {
   if (/^t1\./.test(key) && s.yandexFolderId) form.set('folderId', s.yandexFolderId.trim());
   const auth = /^t1\./.test(key) ? 'Bearer ' + key : 'Api-Key ' + key;
   const resp = await fetch('https://tts.api.cloud.yandex.net/speech/v1/tts:synthesize', {
-    method: 'POST', headers: { Authorization: auth }, body: form, signal: signal || AbortSignal.timeout(15000)
+    method: 'POST', headers: { Authorization: auth }, body: form, redirect: 'error', signal: signal || AbortSignal.timeout(15000)
   });
   if (!resp.ok) {
     let detail = '';

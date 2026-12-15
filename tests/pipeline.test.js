@@ -103,6 +103,27 @@ for (const [key, value] of [['elevenModel', 'eleven_v4_turbo'], ['elevenVoiceId2
   });
 }
 
+test('ended caption capture returns ducking to the current video tab', async () => {
+  const h = harness(); await tick();
+  vm.runInContext("state={...IDLE_STATE,active:true,tabId:1,source:'captions',sessionId:'A',capture:true}", h.ctx);
+  const page = [];
+  h.ctx.chrome.tabs.sendMessage = async (id, message) => { page.push({id,message}); return {ok:true}; };
+  h.listeners.onMessage[0]({type:'NT_OFF_CAPTURE_LOST',sessionId:'A',mediaVersion:0,on:true},
+    {url:'src/offscreen/offscreen.html'}, () => {});
+  assert.equal(vm.runInContext('state.capture', h.ctx), false);
+  assert.equal(page.at(-1)?.message.on, true);
+});
+
+test('the tab content context cannot issue extension controls', async () => {
+  const h = harness(); await tick();
+  vm.runInContext("state={...IDLE_STATE,active:true,tabId:1,source:'captions',sessionId:'A'}", h.ctx);
+  const sender = {tab:{id:1}, frameId:0, url:'https://video.test/'};
+  const handled = h.listeners.onMessage[0]({type:'NT_STOP'}, sender, () => {});
+  await tick();
+  assert.equal(handled, false);
+  assert.equal(vm.runInContext('state.active', h.ctx), true);
+});
+
 test('a translation from a stopped session cannot appear in a new session', async () => {
   const h = harness(); await tick();
   vm.runInContext("state = {...IDLE_STATE, active:true, tabId:1, source:'captions'}; handleCaption('old')", h.ctx);
@@ -159,7 +180,7 @@ test('a queued fatal error cannot stop a newer session', async () => {
   const h = harness(); await tick(); let unblock;
   h.ctx.blocker = new Promise(r => {unblock = r;});
   vm.runInContext("state = {...IDLE_STATE, active:true, tabId:1,sessionId:'A'}; runLifecycle(() => blocker); runLifecycle(() => { state = {...IDLE_STATE,active:true,sessionId:'B'}; });", h.ctx);
-  h.listeners.onMessage[0]({type:'NT_OFF_FATAL',sessionId:'A',detail:'old error'}, {}, () => {});
+  h.listeners.onMessage[0]({type:'NT_OFF_FATAL',sessionId:'A',detail:'old error'}, {url:'src/offscreen/offscreen.html'}, () => {});
   unblock(); await tick(); await tick();
   assert.equal(vm.runInContext('state.active', h.ctx), true);
   assert.equal(vm.runInContext('state.sessionId', h.ctx), 'B');
@@ -287,7 +308,7 @@ test('pausing media cancels a translation that is still in flight', async () => 
   const h = harness(); await tick();
   vm.runInContext("state = {...IDLE_STATE,active:true,tabId:1,source:'captions',targetLang:'ru',sessionId:'A'}; handleCaption('pending')", h.ctx);
   await tick();
-  h.listeners.onMessage[0]({type:'NT_MEDIA_STATE',sessionId:'A',version:1,paused:true}, {tab:{id:1}}, () => {});
+  h.listeners.onMessage[0]({type:'NT_MEDIA_STATE',sessionId:'A',version:1,paused:true}, {tab:{id:1},frameId:0}, () => {});
   await tick(); h.resolveTranslation({ok:true,text:'После паузы'}); await tick();
   assert.equal(h.events.filter(e => e.type === 'NT_SUBTITLE' && e.text).length, 0);
   assert.equal(vm.runInContext('state.status', h.ctx), 'paused');
@@ -599,11 +620,11 @@ test('late speaking and error signals from an older voice cannot affect its repl
   const h=harness();await tick();const ducks=[];
   h.ctx.chrome.tabs.sendMessage=async(id,msg)=>{if(msg.type==='NT_C_DUCK')ducks.push(msg.on);return {ok:true};};
   vm.runInContext("state={...IDLE_STATE,active:true,tabId:1,source:'captions',voice:'google',sessionId:'A',status:'translating'};voiceEpoch=4",h.ctx);
-  h.listeners.onMessage[0]({type:'NT_OFF_SPEAKING',sessionId:'A',mediaVersion:0,voiceEpoch:3,on:true},{},()=>{});
-  h.listeners.onMessage[0]({type:'NT_OFF_STATUS',sessionId:'A',mediaVersion:0,voiceEpoch:3,code:'voice_error',detail:'old error'},{},()=>{});
+  h.listeners.onMessage[0]({type:'NT_OFF_SPEAKING',sessionId:'A',mediaVersion:0,voiceEpoch:3,on:true},{url:'src/offscreen/offscreen.html'},()=>{});
+  h.listeners.onMessage[0]({type:'NT_OFF_STATUS',sessionId:'A',mediaVersion:0,voiceEpoch:3,code:'voice_error',detail:'old error'},{url:'src/offscreen/offscreen.html'},()=>{});
   await tick();assert.deepEqual(ducks,[]);
   assert.equal(vm.runInContext('state.status',h.ctx),'translating');
-  h.listeners.onMessage[0]({type:'NT_OFF_SPEAKING',sessionId:'A',mediaVersion:0,voiceEpoch:4,on:true},{},()=>{});
+  h.listeners.onMessage[0]({type:'NT_OFF_SPEAKING',sessionId:'A',mediaVersion:0,voiceEpoch:4,on:true},{url:'src/offscreen/offscreen.html'},()=>{});
   await tick();assert.deepEqual(ducks,[true]);
 });
 
@@ -623,7 +644,7 @@ test('media resume received during worker restoration is applied to restored ses
   const h=harness(new Promise(resolve=>{restore=resolve;}));
   // A runtime sender retains its tab while session storage is still loading.
   const receive=h.listeners.onMessage[0];let acknowledged=false;
-  const pending=receive({type:'NT_MEDIA_STATE',sessionId:'A',version:5,paused:false},{tab:{id:1}},()=>{acknowledged=true;});
+  const pending=receive({type:'NT_MEDIA_STATE',sessionId:'A',version:5,paused:false},{tab:{id:1},frameId:0},()=>{acknowledged=true;});
   assert.equal(pending,true);
   restore({ntState:{...h.settings,active:true,tabId:1,sessionId:'A',mediaVersion:4,paused:true}});
   await tick();await tick();
