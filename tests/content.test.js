@@ -66,6 +66,10 @@ test('buffering stays paused across polls until the player emits playing', () =>
   video.readyState=4;
   events.get('playing')({target:video,type:'playing'});
   assert.equal(ctx.playbackTest.paused,false);
+  const resumedVersion = ctx.playbackTest.version;
+  events.get('playing')({target:video,type:'playing'});
+  assert.equal(ctx.playbackTest.version,resumedVersion,
+    'a repeated playing event must not cancel the current caption or narration');
 });
 
 test('a long cue keeps its overlay visible until its actual media deadline', () => {

@@ -298,7 +298,7 @@ def run(tmp):
             )
         )
         sessions = sw.evaluate(
-            "async () => (await chrome.storage.local.get('nt_sessions')).nt_sessions || []"
+            "async () => { await historyWrites; return (await chrome.storage.local.get('nt_sessions')).nt_sessions || []; }"
         )
         results.append(
             check(

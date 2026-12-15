@@ -23,6 +23,20 @@ test('ElevenLabs regional redirects report access restrictions instead of JSON o
   await assert.rejects(api.ntElevenLabsStream('Привет.', ru, speechSettings, () => {}), /elevenRegionUnavailable/);
 });
 
+test('authenticated ElevenLabs requests leave redirects for the regional error handler', async () => {
+  const policies = [];
+  const api = providers(async (_url, options) => {
+    policies.push(options.redirect);
+    return {type:'opaqueredirect'};
+  });
+  const errors = await Promise.allSettled([
+    api.ntElevenLabsVoices('fixture-key'),
+    api.ntElevenLabsStream('A translated caption.', ru, speechSettings, () => {})
+  ]);
+  assert.deepEqual(policies, ['manual', 'manual']);
+  for (const result of errors) assert.match(result.reason.message, /elevenRegionUnavailable/);
+});
+
 test('ElevenLabs sends the chosen delivery settings without style exaggeration', async () => {
   let body;
   const api = providers(async (url, options) => { body = JSON.parse(options.body); return pcmResponse(); });

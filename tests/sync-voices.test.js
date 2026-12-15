@@ -164,7 +164,7 @@ test('Google-to-browser fallback preserves the original first-audio deadline',as
   h.ctx.chrome.runtime.getContexts=async()=>[{}];
   vm.runInContext(active+"state.voice='google';speak('Original',Date.now()+9000,'ru')",h.ctx);await settle();
   const speech=h.events.find(m=>m.type==='NT_OFF_SPEAK');now=speech.startBy+1;
-  h.listeners.onMessage[0]({type:'NT_OFF_VOICE_ERROR',sessionId:'A',voiceEpoch:speech.voiceEpoch,text:'Original',lang:{tts:'ru-RU'},deadline:speech.deadline,startBy:speech.startBy},{},()=>{});await settle();
+  h.listeners.onMessage[0]({type:'NT_OFF_VOICE_ERROR',sessionId:'A',voiceEpoch:speech.voiceEpoch,text:'Original',lang:{tts:'ru-RU'},deadline:speech.deadline,startBy:speech.startBy},{url:'src/offscreen/offscreen.html'},()=>{});await settle();
   assert.equal(h.spoken.length,0);assert.equal(vm.runInContext('voiceQueue.active',h.ctx),false);
 });
 

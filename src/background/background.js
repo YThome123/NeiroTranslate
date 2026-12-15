@@ -910,9 +910,12 @@ async function speakTranscript(text) {
 }
 
 // ─── Messaging ──────────────────────────────────────────────
+const TAB_MESSAGES = new Set(['NT_MEDIA_STATE', 'NT_CAPTION', 'NT_CAPTION_PREFETCH', 'NT_CONTENT_STATUS']);
+
 function handleMessage(msg, sender, sendResponse) {
   if (!msg || !msg.type || msg.target === 'offscreen') return false;
-  if (msg.type.startsWith('NT_OFF_') && (!state.active || msg.sessionId !== state.sessionId)) return false;
+  if (msg.type.startsWith('NT_OFF_') && (sender.url !== chrome.runtime.getURL(OFFSCREEN_PATH) ||
+      !state.active || msg.sessionId !== state.sessionId)) return false;
   if (msg.type.startsWith('NT_OFF_') && msg.mediaVersion != null && msg.mediaVersion !== state.mediaVersion) return false;
   if (msg.type.startsWith('NT_OFF_') && msg.voiceEpoch != null && msg.voiceEpoch !== voiceEpoch) return false;
 
@@ -974,6 +977,14 @@ function handleMessage(msg, sender, sendResponse) {
       return false;
 
     // from offscreen document
+    case 'NT_OFF_CAPTURE_LOST':
+      if (state.source === 'captions') {
+        state.capture = false;
+        state.captureError = 'tabCaptureEnded';
+        setDuck(!state.paused && msg.on === true);
+        saveState();
+      }
+      return false;
     case 'NT_OFF_STATUS':
       if (!state.paused) setStatus(msg.code, msg.detail);
       return false;
@@ -1020,6 +1031,8 @@ function handleMessage(msg, sender, sendResponse) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg.type !== 'string' || msg.target === 'offscreen') return false;
+  const tabContent = sender.tab && !sender.url?.startsWith('chrome-extension://' + chrome.runtime.id + '/');
+  if (tabContent && (!TAB_MESSAGES.has(msg.type) || sender.frameId !== 0)) return false;
   if (stateReady) return handleMessage(msg, sender, sendResponse);
   // Content resumes independently while a sleeping worker restores session state.
   // Keep the message channel open so its first media event is not lost.

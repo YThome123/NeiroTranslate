@@ -30,7 +30,7 @@ function renderState() {
   $('statusText').textContent = statusLabel(state);
   // Optional speaker capture failing is not an error; name it on hover.
   $('statusText').title = $('statusText').textContent +
-    (live && state.captureError ? ' — ' + ntT('captureOff') + ' (' + state.captureError + ')' : '');
+    (live && state.captureError ? ' — ' + ntT('captureOff') + ' (' + explainDetail(state.captureError) + ')' : '');
   $('toggleLabel').textContent = live ? ntT('stop') : ntT('start');
 
   clearInterval(timerInterval);

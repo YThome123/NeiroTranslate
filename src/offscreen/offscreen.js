@@ -124,6 +124,20 @@ async function startCapture(streamId, epoch) {
   if (epoch !== captureEpoch) captured.getTracks().forEach(track => track.stop());
   requireCapture(epoch);
   stream = captured;
+  const tracks = captured.getTracks();
+  if (!tracks.length || tracks.every(track => track.readyState === 'ended')) throw new Error('tabCaptureEnded');
+  for (const track of tracks) track.onended = () => {
+    if (epoch !== captureEpoch || stream !== captured || tracks.some(item => item.readyState !== 'ended')) return;
+    if (source === 'gemini') {
+      stopAll();
+      send({ type: 'NT_OFF_FATAL', detail: 'tabCaptureEnded', mediaVersion: undefined });
+    } else {
+      const on = playerSpeaking || externalDuck;
+      releaseCapture();
+      externalDuck = false;
+      send({ type: 'NT_OFF_CAPTURE_LOST', on, mediaVersion: undefined });
+    }
+  };
 
   // Keep the original audio audible (tab capture mutes the tab by default).
   monitorSrc = playCtx.createMediaStreamSource(stream);
@@ -231,7 +245,13 @@ function releaseCapture() {
   if (analyser) { try { analyser.port.onmessage = null; analyser.disconnect(); } catch (e) { /* ignore */ } analyser = null; }
   if (worklet) { try { worklet.port.onmessage = null; worklet.disconnect(); } catch (e) { /* ignore */ } worklet = null; }
   if (monitorSrc) { try { monitorSrc.disconnect(); } catch (e) { /* ignore */ } monitorSrc = null; }
-  if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+  if (stream) {
+    for (const track of stream.getTracks()) {
+      track.onended = null;
+      track.stop();
+    }
+    stream = null;
+  }
   if (capCtx) { capCtx.close().catch(() => {}); capCtx = null; }
   speakerFrames.length = 0;
 }
@@ -250,8 +270,11 @@ function connectGemini() {
       if (settings.voice !== 'gemini') return;
       // A continuous stream cannot be re-timed per phrase; catch-up keeps it live.
       player.catchUp = settings.syncMode !== 'complete';
-      player.enqueuePcm16(fromBase64(b64), rate);
+      let pcm;
+      try { pcm = fromBase64(b64); } catch { return; }
+      player.enqueuePcm16(pcm, rate);
     },
+    onInterrupted: () => { if (settings.voice === 'gemini') player?.clear(); },
     onTranscript: (t) => send(Object.assign({ type: 'NT_OFF_TRANSCRIPT' }, t)),
     onStatus: (code) => send({ type: 'NT_OFF_STATUS', code }),
     onFatal: (detail) => send({ type: 'NT_OFF_FATAL', detail })
@@ -432,6 +455,7 @@ function stopAll() {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || msg.target !== 'offscreen') return false;
+  if (sender.tab && !sender.url?.startsWith('chrome-extension://' + chrome.runtime.id + '/')) return false;
   if (!['NT_PING', 'NT_OFF_START', 'NT_OFF_PREPARE'].includes(msg.type) && msg.sessionId !== sessionId) {
     sendResponse({ ok: true, ignored: true });
     return false;
@@ -507,7 +531,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       clearSpeech();
       externalDuck = false;
       updateDuck();
-      if (source === 'gemini') connectGemini();
+      if (source === 'gemini' && worklet) connectGemini();
       sendResponse({ok:true});
       return false;
     case 'NT_OFF_STOP':

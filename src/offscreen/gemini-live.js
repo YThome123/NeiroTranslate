@@ -13,6 +13,7 @@ class NtGeminiLive {
     this.targetName = opts.targetName || 'Russian';
     this.echo = !!opts.echo;
     this.onAudio = opts.onAudio || (() => {});
+    this.onInterrupted = opts.onInterrupted || (() => {});
     this.onTranscript = opts.onTranscript || (() => {});
     this.onStatus = opts.onStatus || (() => {});
     this.onFatal = opts.onFatal || (() => {});
@@ -218,14 +219,23 @@ class NtGeminiLive {
 
     const sc = data.serverContent;
     if (!sc) return;
+    if (sc.interrupted === true) {
+      this.outBuf = '';
+      clearTimeout(this.outTimer);
+      this.onInterrupted();
+      if (typeof sc.inputTranscription?.text === 'string' && sc.inputTranscription.text) this._pushIn(sc.inputTranscription.text);
+      return;
+    }
 
     const parts = sc.modelTurn && Array.isArray(sc.modelTurn.parts) ? sc.modelTurn.parts : [];
     for (const p of parts) {
       const inl = p && p.inlineData;
-      if (inl && typeof inl.data === 'string' && inl.data) {
-        const m = /rate=(\d+)/.exec(inl.mimeType || '');
-        this.onAudio(inl.data, m ? parseInt(m[1], 10) : 24000);
-      }
+      if (!inl || typeof inl.data !== 'string' || !inl.data) continue;
+      const mime = inl.mimeType ?? '';
+      if (typeof mime !== 'string' || (mime && !/^audio\/pcm(?:\s*;|$)/i.test(mime))) continue;
+      const parameter = /(?:^|;)\s*rate\s*=\s*([^;\s]+)/i.exec(mime);
+      const rate = parameter ? Number(parameter[1]) : 24000;
+      if (Number.isInteger(rate) && rate >= 8000 && rate <= 96000) this.onAudio(inl.data, rate);
     }
 
     if (typeof sc.inputTranscription?.text === 'string' && sc.inputTranscription.text) this._pushIn(sc.inputTranscription.text);
@@ -268,7 +278,7 @@ class NtGeminiLive {
     clearTimeout(this.connectTimer);
     if (this.closedByUser) return;
     const reason = ev.reason || '';
-    console.warn('[NeiroTranslate] Gemini socket closed', ev.code, reason);
+    console.warn('[NeiroTranslate] Gemini socket closed', ev.code);
 
     const fatal = this._fatalReason(reason);
     if (fatal) { this.close(); return this.onFatal(fatal); }
@@ -325,7 +335,10 @@ class NtGeminiLive {
     if (m.includes('location') || m.includes('region') || m.includes('country')) return 'gemini_region';
     if (m.includes('quota') || m.includes('exhausted')) return 'gemini_quota';
     if (m.includes('not found') || m.includes('not supported')) return 'gemini_model|' + this.model;
-    return 'raw|' + message;
+    const detail = this.apiKey
+      ? String(message).replaceAll(this.apiKey, '[redacted]').replaceAll(encodeURIComponent(this.apiKey), '[redacted]')
+      : String(message);
+    return 'raw|' + detail.slice(0, 240);
   }
 }
 

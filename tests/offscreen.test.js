@@ -234,6 +234,37 @@ test('Stop releases a tab capture delivered after a replacement session starts',
   assert.equal(vm.runInContext("sessionId==='B' && stream===null && playCtx!==null", ctx), true);
 });
 
+test('an ended tab audio track releases its monitor and hands ducking back to the page', async () => {
+  const track = {readyState:'live', stop() { this.readyState = 'ended'; }};
+  const sent = [];
+  let receive;
+  const ctx = vm.createContext({...shared, clearTimeout,
+    chrome:{runtime:{onMessage:{addListener:fn=>{receive=fn;}},sendMessage:async msg=>sent.push(msg)}},
+    navigator:{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[track]})}},
+    AudioContext:class {
+      state = 'running';
+      audioWorklet = {addModule:async()=>{}};
+      createGain() { return {gain:{value:1,setTargetAtTime(){}},connect(){}}; }
+      createMediaStreamSource() { return {connect(){},disconnect(){}}; }
+      close() { return Promise.resolve(); }
+    },
+    AudioWorkletNode: class { port = {}; connect(){} disconnect(){} },
+    NtAudioPlayer:class { clear(){} destroy(){} }});
+  vm.runInContext(fs.readFileSync('src/offscreen/offscreen.js','utf8'), ctx);
+  const started = await new Promise(resolve => receive({
+    target:'offscreen',type:'NT_OFF_PREPARE',sessionId:'A',streamId:'stream',
+    settings:{voice:'google', dubVolume:1, originalVolume:0.25}
+  }, {}, resolve));
+  assert.equal(started.capture, true);
+  vm.runInContext('playerSpeaking = true', ctx);
+  track.readyState = 'ended';
+  track.onended?.();
+  assert.equal(vm.runInContext('stream', ctx), null);
+  const lost = sent.find(msg => msg.type === 'NT_OFF_CAPTURE_LOST');
+  assert.equal(lost?.sessionId, 'A');
+  assert.equal(lost.on, true);
+});
+
 test('Google voice is sped up from its exact decoded length to fit the sync window',async()=>{
   const shapes=[];
   const ctx=vm.createContext({...shared,Date,Math,setTimeout,clearTimeout,AbortController,console:{warn(){}},
