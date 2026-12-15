@@ -198,7 +198,11 @@
       this.subs.classList.toggle('hidden', !text && !original);
       clearTimeout(this.hideTimer);
       const duration = deadline ? Math.max(0, deadline - Date.now()) : final ? 6500 : 9000;
-      this.hideTimer = setTimeout(() => this.subs.classList.add('hidden'), duration);
+      this.hideTimer = setTimeout(() => {
+        this.subs.classList.add('hidden');
+        this.line.textContent = '';
+        this.orig.textContent = '';
+      }, duration);
     },
 
     toast(text, ms = 6000) {

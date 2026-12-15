@@ -74,10 +74,11 @@ test('buffering stays paused across polls until the player emits playing', () =>
 
 test('a long cue keeps its overlay visible until its actual media deadline', () => {
   const waits=[];
+  let expire;
   const listener={addListener(){}};
   const ctx=vm.createContext({window:{},location:{hostname:'video.test'},Date,
     document:{addEventListener(){}},NtSegmenter,...shared,
-    setTimeout:(fn,ms)=>{waits.push(ms);return 1;},clearTimeout(){},
+    setTimeout:(fn,ms)=>{expire=fn;waits.push(ms);return 1;},clearTimeout(){},
     chrome:{runtime:{onMessage:listener},storage:{onChanged:listener}}});
   const source=fs.readFileSync('src/content/content.js','utf8').replace(/\}\)\(\);\s*$/,'globalThis.testOverlay=overlay;})();');
   vm.runInContext(source,ctx);
@@ -85,6 +86,9 @@ test('a long cue keeps its overlay visible until its actual media deadline', () 
   Object.assign(ctx.testOverlay,{host:{},line:el(),orig:el(),subs:el()});
   ctx.testOverlay.show('Long subtitle','Original',true,Date.now()+12000);
   assert.ok(waits.at(-1)>11000);
+  expire();
+  assert.equal(ctx.testOverlay.line.textContent,'');
+  assert.equal(ctx.testOverlay.orig.textContent,'');
 });
 
 test('native track lookahead prepares one upcoming cue after emitting the current cue',()=>{

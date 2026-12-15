@@ -344,11 +344,14 @@ class Suite:
         assert self.audio()["starts"] == before["starts"]
 
     def prepared_cue(self):
+        # Keep the upcoming cue within lookahead and allow time to sample both
+        # real audio and the overlay before it begins on a busy test machine.
+        future_start = 3.5
         self.reset(
             "first",
             mode="delay",
             audio_mode="delay",
-            cues=[[0, 1.8, "Current cue."], [2, 24, "UPCOMING prepared cue."]],
+            cues=[[0, 1.8, "Current cue."], [future_start, 24, "UPCOMING prepared cue."]],
         )
         self.wait(lambda: self.audio()["rms"] > 0.01)
         self.wait(
@@ -369,7 +372,7 @@ class Suite:
             )
         )
         delay = round(
-            (self.page.evaluate("document.querySelector('video').currentTime") - 2)
+            (self.page.evaluate("document.querySelector('video').currentTime") - future_start)
             * 1000
         )
         self.metrics["prepared_cue_to_audio_ms"] = delay
